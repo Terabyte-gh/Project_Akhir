@@ -4,6 +4,7 @@ const cors = require("cors");
 const connectDatabase = require("./config/db");
 const apiRoutes = require("./routes/api");
 const { notFoundHandler, errorHandler } = require("./middleware/errorMiddleware");
+const { UPLOAD_ROOT } = require("./middleware/uploadMiddleware");
 
 const app = express();
 
@@ -22,6 +23,7 @@ app.use(
 
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true }));
+app.use("/uploads", express.static(UPLOAD_ROOT));
 
 // Info dasar layanan dapat diakses tanpa inisialisasi database.
 app.get("/", (req, res) => {
