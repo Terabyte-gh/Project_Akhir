@@ -56,6 +56,16 @@ module.exports = (sequelize, DataTypes) => {
       otherKey: "genre_id",
       as: "genre"
     });
+
+    Komik.hasMany(models.Peminjaman, {
+      foreignKey: "komik_id",
+      as: "peminjaman"
+    });
+
+    Komik.hasMany(models.Ulasan, {
+      foreignKey: "komik_id",
+      as: "ulasan"
+    });
   };
 
   return Komik;

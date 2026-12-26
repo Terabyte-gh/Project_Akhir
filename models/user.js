@@ -36,8 +36,16 @@ module.exports = (sequelize, DataTypes) => {
     }
   );
 
-  User.associate = () => {
-    // Relasi ke peminjaman dan ulasan akan dihubungkan pada Tahap 4.
+  User.associate = (models) => {
+    User.hasMany(models.Peminjaman, {
+      foreignKey: "user_id",
+      as: "peminjaman"
+    });
+
+    User.hasMany(models.Ulasan, {
+      foreignKey: "user_id",
+      as: "ulasan"
+    });
   };
 
   return User;
