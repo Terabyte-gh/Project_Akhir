@@ -5,6 +5,7 @@ const userRoutes = require("./userRoutes");
 const penulisRoutes = require("./penulisRoutes");
 const genreRoutes = require("./genreRoutes");
 const komikRoutes = require("./komikRoutes");
+const peminjamanRoutes = require("./peminjamanRoutes");
 
 const router = express.Router();
 
@@ -21,5 +22,6 @@ router.use("/users", userRoutes);
 router.use("/penulis", penulisRoutes);
 router.use("/genre", genreRoutes);
 router.use("/komik", komikRoutes);
+router.use("/peminjaman", peminjamanRoutes);
 
 module.exports = router;
