@@ -279,12 +279,21 @@ test("CRUDS Peminjaman (stok & ownership) dan Ulasan (rating & moderasi)", async
     // Peminjaman wajib login
     assert.equal((await fetch(`${base}/api/peminjaman`)).status, 401);
 
-    // Rina meminjam One Piece (stok 2 -> 1)
+    // Rina tidak boleh membuat peminjaman atas nama user lain (user_id=3) -> 403
+    const otherUserLoanRes = await fetch(`${base}/api/peminjaman`, {
+      method: "POST",
+      headers: withAuth(rinaToken),
+      body: JSON.stringify({ komik_id: 1, user_id: 3 })
+    });
+    assert.equal(otherUserLoanRes.status, 403);
+
+    // Rina meminjam One Piece dengan menyertakan user_id miliknya sendiri (stok 2 -> 1)
     const rinaLoanRes = await fetch(`${base}/api/peminjaman`, {
       method: "POST",
       headers: withAuth(rinaToken),
       body: JSON.stringify({
         komik_id: 1,
+        user_id: 2,
         tanggal_pinjam: "2026-12-26",
         tanggal_jatuh_tempo: "2027-01-02",
         catatan: "Pinjam untuk liburan"

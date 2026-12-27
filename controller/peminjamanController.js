@@ -153,17 +153,18 @@ async function create(req, res, next) {
 
     let targetUserId = req.user.id;
     if (user_id !== undefined) {
-      if (req.user.role !== "admin") {
+      if (!isPositiveInteger(user_id)) {
+        return sendError(res, 400, "user_id harus berupa angka positif.");
+      }
+      const parsedTargetUserId = Number(user_id);
+      if (req.user.role !== "admin" && parsedTargetUserId !== req.user.id) {
         return sendError(
           res,
           403,
           "Member hanya dapat membuat peminjaman untuk akun sendiri."
         );
       }
-      if (!isPositiveInteger(user_id)) {
-        return sendError(res, 400, "user_id harus berupa angka positif.");
-      }
-      targetUserId = Number(user_id);
+      targetUserId = parsedTargetUserId;
     }
 
     const pinjamDate =
