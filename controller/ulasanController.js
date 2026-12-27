@@ -84,7 +84,7 @@ async function getAll(req, res, next) {
       where,
       include: getUlasanIncludes(),
       distinct: true,
-      subQuery: !hasSearch,
+      subQuery: false,
       order: [["id", "DESC"]],
       limit,
       offset
