@@ -2,6 +2,10 @@ const db = require("../models");
 
 async function connectDatabase() {
   try {
+    if (db.initError) {
+      throw db.initError;
+    }
+
     await db.sequelize.authenticate();
     console.log("Database connected successfully");
 
