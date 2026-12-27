@@ -25,7 +25,9 @@ app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true }));
 app.use("/uploads", express.static(UPLOAD_ROOT));
 
-// Info dasar layanan dapat diakses tanpa inisialisasi database.
+// Info dasar layanan dan dokumentasi dapat diakses tanpa koneksi database.
+app.use(require("./docs/swagger"));
+
 app.get("/", (req, res) => {
   return res.status(200).json({
     message: "Selamat datang di API Perpustakaan Komik.",
@@ -69,6 +71,7 @@ if (require.main === module && !process.env.VERCEL) {
   const port = Number(process.env.PORT) || 3000;
   app.listen(port, () => {
     console.log(`Server running at http://localhost:${port}`);
+    console.log(`Swagger UI: http://localhost:${port}/api-docs`);
     console.log(`Health check: http://localhost:${port}/api/health`);
   });
 }
