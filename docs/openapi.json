@@ -1,0 +1,1442 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "API Perpustakaan Komik",
+    "version": "1.0.0",
+    "description": "REST API Perpustakaan Komik (database 'perpustakaan', tabel utama 'komik') dengan Express.js, PostgreSQL, Sequelize, autentikasi JWT (access & refresh token), RBAC (admin & member), CRUDS lengkap, dan upload cover Multer. Register dan login terlebih dahulu, lalu masukkan access_token pada tombol Authorize untuk mengakses endpoint terproteksi."
+  },
+  "servers": [
+    {
+      "url": "/api",
+      "description": "Server aktif (localhost atau Vercel)"
+    }
+  ],
+  "tags": [
+    {
+      "name": "System",
+      "description": "Pengecekan status API"
+    },
+    {
+      "name": "Authentication",
+      "description": "Registrasi, login, refresh token, logout, dan profil pengguna"
+    },
+    {
+      "name": "Users",
+      "description": "CRUDS manajemen pengguna (khusus admin)"
+    },
+    {
+      "name": "Penulis",
+      "description": "CRUDS data penulis komik (relasi 1:N dengan komik)"
+    },
+    {
+      "name": "Genre",
+      "description": "CRUDS data genre komik (relasi M:N dengan komik)"
+    },
+    {
+      "name": "Komik",
+      "description": "CRUDS katalog komik, pencarian/filter, dan upload gambar cover"
+    },
+    {
+      "name": "Peminjaman",
+      "description": "CRUDS transaksi peminjaman dan pengembalian komik dengan manajemen stok"
+    },
+    {
+      "name": "Ulasan",
+      "description": "CRUDS ulasan dan rating komik (skala 1-5)"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "parameters": {
+      "IdParam": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "ID numerik positif entitas",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "example": 1
+        }
+      },
+      "SearchQuery": {
+        "name": "search",
+        "in": "query",
+        "required": false,
+        "description": "Kata kunci pencarian (case-insensitive)",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "PageQuery": {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "description": "Nomor halaman (default 1)",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        }
+      },
+      "LimitQuery": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "description": "Jumlah item per halaman (default 10, maksimal 100)",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 10
+        }
+      }
+    },
+    "schemas": {
+      "Message": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "example": "Operasi berhasil."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          }
+        },
+        "required": ["message"]
+      },
+      "PaginationMeta": {
+        "type": "object",
+        "properties": {
+          "page": { "type": "integer", "example": 1 },
+          "limit": { "type": "integer", "example": 10 },
+          "totalItems": { "type": "integer", "example": 25 },
+          "totalPages": { "type": "integer", "example": 3 }
+        },
+        "required": ["page", "limit", "totalItems", "totalPages"]
+      },
+      "HealthData": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "example": "ok" },
+          "database": { "type": "string", "example": "perpustakaan" },
+          "timestamp": { "type": "string", "format": "date-time" }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string", "example": "API Perpustakaan Komik aktif." },
+          "data": { "$ref": "#/components/schemas/HealthData" }
+        },
+        "required": ["message", "data"]
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "nama": { "type": "string", "example": "Admin Perpustakaan" },
+          "email": { "type": "string", "format": "email", "example": "admin@perpustakaan.id" },
+          "role": { "type": "string", "enum": ["admin", "member"], "example": "admin" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "UserSummary": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 2 },
+          "nama": { "type": "string", "example": "Rina Pembaca" },
+          "email": { "type": "string", "format": "email", "example": "rina@perpustakaan.id" },
+          "role": { "type": "string", "enum": ["admin", "member"], "example": "member" }
+        }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "properties": {
+          "nama": { "type": "string", "example": "Admin Perpustakaan" },
+          "email": { "type": "string", "format": "email", "example": "admin@perpustakaan.id" },
+          "password": { "type": "string", "format": "password", "minLength": 6, "example": "Admin123!" },
+          "role": { "type": "string", "enum": ["admin", "member"], "example": "admin" },
+          "admin_code": { "type": "string", "example": "admin-perpustakaan-2026" }
+        },
+        "required": ["nama", "email", "password"]
+      },
+      "LoginRequest": {
+        "type": "object",
+        "properties": {
+          "email": { "type": "string", "format": "email", "example": "admin@perpustakaan.id" },
+          "password": { "type": "string", "format": "password", "example": "Admin123!" }
+        },
+        "required": ["email", "password"]
+      },
+      "LoginResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string", "example": "Login berhasil." },
+          "access_token": { "type": "string", "example": "eyJhbGciOiJIUzI1NiJ9.access.signature" },
+          "refresh_token": { "type": "string", "example": "eyJhbGciOiJIUzI1NiJ9.refresh.signature" },
+          "token_type": { "type": "string", "example": "Bearer" },
+          "data": { "$ref": "#/components/schemas/User" }
+        },
+        "required": ["message", "access_token", "refresh_token", "token_type", "data"]
+      },
+      "RefreshRequest": {
+        "type": "object",
+        "properties": {
+          "refresh_token": { "type": "string", "example": "eyJhbGciOiJIUzI1NiJ9.refresh.signature" }
+        },
+        "required": ["refresh_token"]
+      },
+      "RefreshResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string", "example": "Token berhasil diperbarui." },
+          "access_token": { "type": "string", "example": "eyJhbGciOiJIUzI1NiJ9.new-access.signature" },
+          "refresh_token": { "type": "string", "example": "eyJhbGciOiJIUzI1NiJ9.new-refresh.signature" },
+          "token_type": { "type": "string", "example": "Bearer" }
+        },
+        "required": ["message", "access_token", "refresh_token", "token_type"]
+      },
+      "ProfileUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "nama": { "type": "string", "example": "Rina Komikus" },
+          "email": { "type": "string", "format": "email", "example": "rina.baru@perpustakaan.id" },
+          "password": { "type": "string", "format": "password", "minLength": 6, "example": "PasswordBaru123!" }
+        }
+      },
+      "UserCreateRequest": {
+        "type": "object",
+        "properties": {
+          "nama": { "type": "string", "example": "Budi Anggota" },
+          "email": { "type": "string", "format": "email", "example": "budi@perpustakaan.id" },
+          "password": { "type": "string", "format": "password", "minLength": 6, "example": "Member123!" },
+          "role": { "type": "string", "enum": ["admin", "member"], "example": "member" }
+        },
+        "required": ["nama", "email", "password"]
+      },
+      "UserUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "nama": { "type": "string", "example": "Budi Senior" },
+          "email": { "type": "string", "format": "email", "example": "budi@perpustakaan.id" },
+          "password": { "type": "string", "format": "password", "minLength": 6, "example": "MemberBaru123!" },
+          "role": { "type": "string", "enum": ["admin", "member"], "example": "member" }
+        }
+      },
+      "UserResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "data": { "$ref": "#/components/schemas/User" }
+        },
+        "required": ["message", "data"]
+      },
+      "UserListResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "data": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/User" }
+          },
+          "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+        },
+        "required": ["message", "data", "meta"]
+      },
+      "KomikRingkas": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "judul": { "type": "string", "example": "One Piece Vol. 1: Romance Dawn" },
+          "tahun_terbit": { "type": "integer", "example": 1997 },
+          "stok": { "type": "integer", "example": 5 },
+          "cover_url": { "type": "string", "nullable": true, "example": "/uploads/covers/cover-example.png" }
+        }
+      },
+      "PenulisSummary": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "nama": { "type": "string", "example": "Eiichiro Oda" },
+          "negara": { "type": "string", "nullable": true, "example": "Jepang" }
+        }
+      },
+      "Penulis": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "nama": { "type": "string", "example": "Eiichiro Oda" },
+          "negara": { "type": "string", "nullable": true, "example": "Jepang" },
+          "biografi": { "type": "string", "nullable": true, "example": "Mangaka pencipta seri One Piece." },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "komik": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/KomikRingkas" }
+          }
+        }
+      },
+      "PenulisCreateRequest": {
+        "type": "object",
+        "properties": {
+          "nama": { "type": "string", "example": "Eiichiro Oda" },
+          "negara": { "type": "string", "nullable": true, "example": "Jepang" },
+          "biografi": { "type": "string", "nullable": true, "example": "Mangaka pencipta seri One Piece." }
+        },
+        "required": ["nama"]
+      },
+      "PenulisUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "nama": { "type": "string", "example": "Eiichiro Oda" },
+          "negara": { "type": "string", "nullable": true, "example": "Jepang" },
+          "biografi": { "type": "string", "nullable": true, "example": "Mangaka Jepang." }
+        }
+      },
+      "PenulisResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "data": { "$ref": "#/components/schemas/Penulis" }
+        },
+        "required": ["message", "data"]
+      },
+      "PenulisListResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "data": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Penulis" }
+          },
+          "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+        },
+        "required": ["message", "data", "meta"]
+      },
+      "GenreSummary": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "nama": { "type": "string", "example": "Petualangan" }
+        }
+      },
+      "Genre": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "nama": { "type": "string", "example": "Petualangan" },
+          "deskripsi": { "type": "string", "nullable": true, "example": "Kisah perjalanan dan eksplorasi dunia baru." },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "komik": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/KomikRingkas" }
+          }
+        }
+      },
+      "GenreCreateRequest": {
+        "type": "object",
+        "properties": {
+          "nama": { "type": "string", "example": "Petualangan" },
+          "deskripsi": { "type": "string", "nullable": true, "example": "Kisah perjalanan dan eksplorasi dunia baru." }
+        },
+        "required": ["nama"]
+      },
+      "GenreUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "nama": { "type": "string", "example": "Fantasi" },
+          "deskripsi": { "type": "string", "nullable": true, "example": "Cerita dengan unsur magis." }
+        }
+      },
+      "GenreResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "data": { "$ref": "#/components/schemas/Genre" }
+        },
+        "required": ["message", "data"]
+      },
+      "GenreListResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "data": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Genre" }
+          },
+          "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+        },
+        "required": ["message", "data", "meta"]
+      },
+      "Komik": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "judul": { "type": "string", "example": "One Piece Vol. 1: Romance Dawn" },
+          "sinopsis": { "type": "string", "example": "Monkey D. Luffy memulai pelayaran untuk menjadi Raja Bajak Laut." },
+          "tahun_terbit": { "type": "integer", "example": 1997 },
+          "isbn": { "type": "string", "nullable": true, "example": "978-4-08-872509-3" },
+          "stok": { "type": "integer", "example": 5 },
+          "cover_url": { "type": "string", "nullable": true, "example": "/uploads/covers/cover-example.png" },
+          "penulis_id": { "type": "integer", "example": 1 },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "penulis": { "$ref": "#/components/schemas/PenulisSummary" },
+          "genre": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/GenreSummary" }
+          }
+        }
+      },
+      "KomikCreateRequest": {
+        "type": "object",
+        "properties": {
+          "judul": { "type": "string", "example": "One Piece Vol. 1: Romance Dawn" },
+          "sinopsis": { "type": "string", "example": "Monkey D. Luffy memulai pelayaran untuk menjadi Raja Bajak Laut." },
+          "tahun_terbit": { "type": "integer", "example": 1997 },
+          "isbn": { "type": "string", "nullable": true, "example": "978-4-08-872509-3" },
+          "stok": { "type": "integer", "minimum": 0, "default": 1, "example": 5 },
+          "cover_url": { "type": "string", "nullable": true, "example": null },
+          "penulis_id": { "type": "integer", "example": 1 },
+          "genre_ids": {
+            "type": "array",
+            "items": { "type": "integer" },
+            "example": [1, 2]
+          }
+        },
+        "required": ["judul", "sinopsis", "tahun_terbit", "penulis_id"]
+      },
+      "KomikUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "judul": { "type": "string", "example": "One Piece Vol. 1 (Edisi Revisi)" },
+          "sinopsis": { "type": "string", "example": "Perjalanan awal kru Topi Jerami." },
+          "tahun_terbit": { "type": "integer", "example": 1997 },
+          "isbn": { "type": "string", "nullable": true, "example": "978-4-08-872509-3" },
+          "stok": { "type": "integer", "minimum": 0, "example": 6 },
+          "cover_url": { "type": "string", "nullable": true },
+          "penulis_id": { "type": "integer", "example": 1 },
+          "genre_ids": {
+            "type": "array",
+            "items": { "type": "integer" },
+            "example": [1]
+          }
+        }
+      },
+      "KomikResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "data": { "$ref": "#/components/schemas/Komik" }
+        },
+        "required": ["message", "data"]
+      },
+      "KomikListResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "data": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Komik" }
+          },
+          "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+        },
+        "required": ["message", "data", "meta"]
+      },
+      "Peminjaman": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "user_id": { "type": "integer", "example": 2 },
+          "komik_id": { "type": "integer", "example": 1 },
+          "tanggal_pinjam": { "type": "string", "format": "date", "example": "2026-12-28" },
+          "tanggal_jatuh_tempo": { "type": "string", "format": "date", "example": "2027-01-04" },
+          "tanggal_kembali": { "type": "string", "format": "date", "nullable": true, "example": null },
+          "status": { "type": "string", "enum": ["dipinjam", "dikembalikan", "terlambat"], "example": "dipinjam" },
+          "catatan": { "type": "string", "nullable": true, "example": "Pinjam 1 minggu" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "user": { "$ref": "#/components/schemas/UserSummary" },
+          "komik": { "$ref": "#/components/schemas/KomikRingkas" }
+        }
+      },
+      "PeminjamanCreateRequest": {
+        "type": "object",
+        "properties": {
+          "komik_id": { "type": "integer", "example": 1 },
+          "user_id": { "type": "integer", "description": "Opsional, hanya dapat ditentukan oleh admin", "example": 2 },
+          "tanggal_pinjam": { "type": "string", "format": "date", "example": "2026-12-28" },
+          "tanggal_jatuh_tempo": { "type": "string", "format": "date", "example": "2027-01-04" },
+          "catatan": { "type": "string", "nullable": true, "example": "Pinjam untuk liburan" }
+        },
+        "required": ["komik_id"]
+      },
+      "PeminjamanUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "enum": ["dipinjam", "dikembalikan", "terlambat"], "example": "dikembalikan" },
+          "tanggal_jatuh_tempo": { "type": "string", "format": "date", "example": "2027-01-07" },
+          "tanggal_kembali": { "type": "string", "format": "date", "nullable": true, "example": "2026-12-30" },
+          "catatan": { "type": "string", "nullable": true, "example": "Dikembalikan tepat waktu" }
+        }
+      },
+      "PeminjamanResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "data": { "$ref": "#/components/schemas/Peminjaman" }
+        },
+        "required": ["message", "data"]
+      },
+      "PeminjamanListResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "data": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Peminjaman" }
+          },
+          "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+        },
+        "required": ["message", "data", "meta"]
+      },
+      "Ulasan": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "user_id": { "type": "integer", "example": 2 },
+          "komik_id": { "type": "integer", "example": 1 },
+          "rating": { "type": "integer", "minimum": 1, "maximum": 5, "example": 5 },
+          "komentar": { "type": "string", "example": "Cerita petualangan awal yang sangat seru!" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "user": { "$ref": "#/components/schemas/UserSummary" },
+          "komik": { "$ref": "#/components/schemas/KomikRingkas" }
+        }
+      },
+      "UlasanCreateRequest": {
+        "type": "object",
+        "properties": {
+          "komik_id": { "type": "integer", "example": 1 },
+          "rating": { "type": "integer", "minimum": 1, "maximum": 5, "example": 5 },
+          "komentar": { "type": "string", "minLength": 3, "example": "Cerita petualangan awal yang sangat seru!" }
+        },
+        "required": ["komik_id", "rating", "komentar"]
+      },
+      "UlasanUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "rating": { "type": "integer", "minimum": 1, "maximum": 5, "example": 4 },
+          "komentar": { "type": "string", "minLength": 3, "example": "Bagus dan alurnya konsisten." }
+        }
+      },
+      "UlasanResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "data": { "$ref": "#/components/schemas/Ulasan" }
+        },
+        "required": ["message", "data"]
+      },
+      "UlasanListResponse": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "data": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Ulasan" }
+          },
+          "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+        },
+        "required": ["message", "data", "meta"]
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": ["System"],
+        "summary": "Cek status kesehatan API",
+        "operationId": "getHealth",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "API aktif",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HealthResponse" }
+              }
+            }
+          },
+          "500": {
+            "description": "Inisialisasi database gagal",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Message" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/register": {
+      "post": {
+        "tags": ["Authentication"],
+        "summary": "Registrasi pengguna baru",
+        "operationId": "authRegister",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RegisterRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Registrasi berhasil",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/UserResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "Validasi input gagal",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } }
+          },
+          "403": {
+            "description": "Tidak memiliki izin mendaftar sebagai admin",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } }
+          },
+          "409": {
+            "description": "Email sudah terdaftar",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } }
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": ["Authentication"],
+        "summary": "Login untuk mendapatkan access_token dan refresh_token",
+        "operationId": "authLogin",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/LoginRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Login berhasil",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/LoginResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "Email dan password wajib diisi",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } }
+          },
+          "401": {
+            "description": "Email atau password salah",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } }
+          }
+        }
+      }
+    },
+    "/auth/refresh": {
+      "post": {
+        "tags": ["Authentication"],
+        "summary": "Perbarui access_token dan rotasi refresh_token",
+        "operationId": "authRefresh",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RefreshRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Token berhasil diperbarui",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RefreshResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "Refresh token wajib diisi",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } }
+          },
+          "401": {
+            "description": "Refresh token tidak valid atau sudah dicabut",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } }
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": ["Authentication"],
+        "summary": "Logout dan cabut refresh_token aktif",
+        "operationId": "authLogout",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Logout berhasil",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } }
+          },
+          "401": {
+            "description": "Token tidak valid atau tidak ditemukan",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } }
+          }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": ["Authentication"],
+        "summary": "Ambil profil pengguna yang sedang login",
+        "operationId": "authGetProfile",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Profil pengguna berhasil diambil",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserResponse" } } }
+          },
+          "401": {
+            "description": "Token tidak valid atau tidak ditemukan",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } }
+          }
+        }
+      },
+      "put": {
+        "tags": ["Authentication"],
+        "summary": "Perbarui profil pengguna yang sedang login",
+        "operationId": "authUpdateProfile",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ProfileUpdateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Profil berhasil diperbarui",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserResponse" } } }
+          },
+          "400": {
+            "description": "Validasi profil gagal",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } }
+          },
+          "401": {
+            "description": "Token tidak valid atau tidak ditemukan",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } }
+          },
+          "409": {
+            "description": "Email sudah digunakan pengguna lain",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } }
+          }
+        }
+      }
+    },
+    "/users": {
+      "get": {
+        "tags": ["Users"],
+        "summary": "Daftar dan pencarian pengguna (Admin)",
+        "operationId": "listUsers",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SearchQuery" },
+          {
+            "name": "role",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["admin", "member"] }
+          },
+          { "$ref": "#/components/parameters/PageQuery" },
+          { "$ref": "#/components/parameters/LimitQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar pengguna berhasil diambil",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserListResponse" } } }
+          },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "post": {
+        "tags": ["Users"],
+        "summary": "Tambah pengguna baru (Admin)",
+        "operationId": "createUser",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UserCreateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Pengguna berhasil ditambahkan",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserResponse" } } }
+          },
+          "400": { "description": "Validasi gagal", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "409": { "description": "Email sudah terdaftar", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      }
+    },
+    "/users/{id}": {
+      "get": {
+        "tags": ["Users"],
+        "summary": "Detail pengguna berdasarkan ID (Admin)",
+        "operationId": "getUserById",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "Detail pengguna", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserResponse" } } } },
+          "400": { "description": "ID tidak valid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Pengguna tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "put": {
+        "tags": ["Users"],
+        "summary": "Perbarui data pengguna (Admin)",
+        "operationId": "updateUser",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UserUpdateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Pengguna berhasil diperbarui", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserResponse" } } } },
+          "400": { "description": "Validasi gagal", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Pengguna tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "409": { "description": "Email sudah digunakan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["Users"],
+        "summary": "Hapus pengguna (Admin)",
+        "operationId": "deleteUser",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "Pengguna berhasil dihapus", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "400": { "description": "ID tidak valid atau mencoba menghapus akun sendiri", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Pengguna tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      }
+    },
+    "/penulis": {
+      "get": {
+        "tags": ["Penulis"],
+        "summary": "Daftar dan pencarian penulis komik",
+        "operationId": "listPenulis",
+        "security": [],
+        "parameters": [
+          { "$ref": "#/components/parameters/SearchQuery" },
+          {
+            "name": "negara",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "example": "Jepang" }
+          },
+          { "$ref": "#/components/parameters/PageQuery" },
+          { "$ref": "#/components/parameters/LimitQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar penulis berhasil diambil",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PenulisListResponse" } } }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Penulis"],
+        "summary": "Tambah penulis komik (Admin)",
+        "operationId": "createPenulis",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PenulisCreateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Penulis berhasil ditambahkan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PenulisResponse" } } } },
+          "400": { "description": "Validasi gagal", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      }
+    },
+    "/penulis/{id}": {
+      "get": {
+        "tags": ["Penulis"],
+        "summary": "Detail penulis beserta daftar komiknya",
+        "operationId": "getPenulisById",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "Detail penulis", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PenulisResponse" } } } },
+          "400": { "description": "ID tidak valid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Penulis tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "put": {
+        "tags": ["Penulis"],
+        "summary": "Perbarui data penulis (Admin)",
+        "operationId": "updatePenulis",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PenulisUpdateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Penulis berhasil diperbarui", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PenulisResponse" } } } },
+          "400": { "description": "Validasi gagal", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Penulis tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["Penulis"],
+        "summary": "Hapus penulis (Admin)",
+        "operationId": "deletePenulis",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "Penulis berhasil dihapus", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "400": { "description": "ID tidak valid atau penulis masih memiliki komik", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Penulis tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      }
+    },
+    "/genre": {
+      "get": {
+        "tags": ["Genre"],
+        "summary": "Daftar dan pencarian genre komik",
+        "operationId": "listGenre",
+        "security": [],
+        "parameters": [
+          { "$ref": "#/components/parameters/SearchQuery" },
+          { "$ref": "#/components/parameters/PageQuery" },
+          { "$ref": "#/components/parameters/LimitQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar genre berhasil diambil",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GenreListResponse" } } }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Genre"],
+        "summary": "Tambah genre baru (Admin)",
+        "operationId": "createGenre",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/GenreCreateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Genre berhasil ditambahkan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GenreResponse" } } } },
+          "400": { "description": "Validasi gagal", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "409": { "description": "Genre sudah ada", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      }
+    },
+    "/genre/{id}": {
+      "get": {
+        "tags": ["Genre"],
+        "summary": "Detail genre beserta komik terkait",
+        "operationId": "getGenreById",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "Detail genre", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GenreResponse" } } } },
+          "400": { "description": "ID tidak valid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Genre tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "put": {
+        "tags": ["Genre"],
+        "summary": "Perbarui genre (Admin)",
+        "operationId": "updateGenre",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/GenreUpdateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Genre berhasil diperbarui", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GenreResponse" } } } },
+          "400": { "description": "Validasi gagal", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Genre tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "409": { "description": "Nama genre sudah digunakan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["Genre"],
+        "summary": "Hapus genre (Admin)",
+        "operationId": "deleteGenre",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "Genre berhasil dihapus", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "400": { "description": "ID tidak valid atau genre masih digunakan komik", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Genre tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      }
+    },
+    "/komik": {
+      "get": {
+        "tags": ["Komik"],
+        "summary": "Daftar, pencarian, dan filter katalog komik",
+        "operationId": "listKomik",
+        "security": [],
+        "parameters": [
+          { "$ref": "#/components/parameters/SearchQuery" },
+          {
+            "name": "penulis_id",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "genre_id",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "tahun_terbit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer" }
+          },
+          {
+            "name": "tersedia",
+            "in": "query",
+            "required": false,
+            "description": "Filter ketersediaan stok (true = stok > 0, false = stok 0)",
+            "schema": { "type": "boolean" }
+          },
+          { "$ref": "#/components/parameters/PageQuery" },
+          { "$ref": "#/components/parameters/LimitQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar komik berhasil diambil",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/KomikListResponse" } } }
+          },
+          "400": { "description": "Parameter filter tidak valid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "post": {
+        "tags": ["Komik"],
+        "summary": "Tambah komik baru beserta relasi penulis & genre (Admin)",
+        "operationId": "createKomik",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/KomikCreateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Komik berhasil ditambahkan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/KomikResponse" } } } },
+          "400": { "description": "Validasi gagal", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Penulis atau genre tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "409": { "description": "ISBN komik sudah terdaftar", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      }
+    },
+    "/komik/{id}": {
+      "get": {
+        "tags": ["Komik"],
+        "summary": "Detail komik beserta penulis dan genre",
+        "operationId": "getKomikById",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "Detail komik", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/KomikResponse" } } } },
+          "400": { "description": "ID tidak valid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Komik tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "put": {
+        "tags": ["Komik"],
+        "summary": "Perbarui data komik (Admin)",
+        "operationId": "updateKomik",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/KomikUpdateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Komik berhasil diperbarui", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/KomikResponse" } } } },
+          "400": { "description": "Validasi gagal", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Komik, penulis, atau genre tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "409": { "description": "ISBN sudah digunakan komik lain", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["Komik"],
+        "summary": "Hapus komik beserta file cover (Admin)",
+        "operationId": "deleteKomik",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "Komik berhasil dihapus", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "400": { "description": "ID tidak valid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Komik tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      }
+    },
+    "/komik/{id}/cover": {
+      "patch": {
+        "tags": ["Komik"],
+        "summary": "Unggah gambar cover komik (JPG/PNG/WEBP maksimal 2 MB, Admin)",
+        "operationId": "uploadKomikCover",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "cover": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "File gambar cover (JPG, PNG, atau WEBP, maks 2 MB)"
+                  }
+                },
+                "required": ["cover"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Cover komik berhasil diunggah", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/KomikResponse" } } } },
+          "400": { "description": "File tidak valid atau ukuran melebihi 2 MB", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Komik tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      }
+    },
+    "/peminjaman": {
+      "get": {
+        "tags": ["Peminjaman"],
+        "summary": "Daftar dan pencarian peminjaman (member melihat milik sendiri, admin melihat semua)",
+        "operationId": "listPeminjaman",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SearchQuery" },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["dipinjam", "dikembalikan", "terlambat"] }
+          },
+          {
+            "name": "komik_id",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter user_id (khusus admin)",
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          { "$ref": "#/components/parameters/PageQuery" },
+          { "$ref": "#/components/parameters/LimitQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar peminjaman berhasil diambil",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PeminjamanListResponse" } } }
+          },
+          "400": { "description": "Filter tidak valid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "post": {
+        "tags": ["Peminjaman"],
+        "summary": "Buat peminjaman komik baru (otomatis mengurangi stok)",
+        "operationId": "createPeminjaman",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PeminjamanCreateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Peminjaman berhasil dibuat", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PeminjamanResponse" } } } },
+          "400": { "description": "Validasi gagal atau stok habis", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Member tidak boleh meminjamkan atas nama user lain", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Komik atau pengguna tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "409": { "description": "Pengguna masih meminjam komik yang sama", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      }
+    },
+    "/peminjaman/{id}": {
+      "get": {
+        "tags": ["Peminjaman"],
+        "summary": "Detail peminjaman berdasarkan ID",
+        "operationId": "getPeminjamanById",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "Detail peminjaman", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PeminjamanResponse" } } } },
+          "400": { "description": "ID tidak valid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Bukan pemilik peminjaman", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Data peminjaman tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "put": {
+        "tags": ["Peminjaman"],
+        "summary": "Perbarui status atau pengembalian komik (otomatis memulihkan stok saat dikembalikan)",
+        "operationId": "updatePeminjaman",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PeminjamanUpdateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Data peminjaman berhasil diperbarui", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PeminjamanResponse" } } } },
+          "400": { "description": "Validasi gagal", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Tidak memiliki izin mengubah peminjaman", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Data peminjaman tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["Peminjaman"],
+        "summary": "Hapus data peminjaman (Admin, memulihkan stok jika masih aktif)",
+        "operationId": "deletePeminjaman",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "Data peminjaman berhasil dihapus", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "400": { "description": "ID tidak valid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Khusus admin", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Data peminjaman tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      }
+    },
+    "/ulasan": {
+      "get": {
+        "tags": ["Ulasan"],
+        "summary": "Daftar dan pencarian ulasan komik",
+        "operationId": "listUlasan",
+        "security": [],
+        "parameters": [
+          { "$ref": "#/components/parameters/SearchQuery" },
+          {
+            "name": "komik_id",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "rating",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 5 }
+          },
+          {
+            "name": "min_rating",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 5 }
+          },
+          { "$ref": "#/components/parameters/PageQuery" },
+          { "$ref": "#/components/parameters/LimitQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar ulasan berhasil diambil",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UlasanListResponse" } } }
+          },
+          "400": { "description": "Filter tidak valid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "post": {
+        "tags": ["Ulasan"],
+        "summary": "Tambah ulasan dan rating komik (1-5)",
+        "operationId": "createUlasan",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UlasanCreateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Ulasan berhasil ditambahkan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UlasanResponse" } } } },
+          "400": { "description": "Validasi gagal", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Komik tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "409": { "description": "Pengguna sudah mengulas komik ini", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      }
+    },
+    "/ulasan/{id}": {
+      "get": {
+        "tags": ["Ulasan"],
+        "summary": "Detail ulasan berdasarkan ID",
+        "operationId": "getUlasanById",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "Detail ulasan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UlasanResponse" } } } },
+          "400": { "description": "ID tidak valid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Ulasan tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "put": {
+        "tags": ["Ulasan"],
+        "summary": "Perbarui ulasan (pemilik ulasan atau admin)",
+        "operationId": "updateUlasan",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UlasanUpdateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Ulasan berhasil diperbarui", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UlasanResponse" } } } },
+          "400": { "description": "Validasi gagal", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Bukan pemilik ulasan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Ulasan tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["Ulasan"],
+        "summary": "Hapus ulasan (pemilik ulasan atau admin)",
+        "operationId": "deleteUlasan",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "Ulasan berhasil dihapus", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "400": { "description": "ID tidak valid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "401": { "description": "Belum autentikasi", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "403": { "description": "Tidak memiliki izin menghapus ulasan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "404": { "description": "Ulasan tidak ditemukan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } }
+        }
+      }
+    }
+  }
+}
